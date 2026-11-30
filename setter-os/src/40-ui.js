@@ -185,16 +185,19 @@ function counterRow(date, k, live) {
   const val = curCount(date, k);
   const dd = live ? '' : ' data-date="' + date + '"';
   const undo = lastUndoFor(date, k);
-  const valTxt = ready ? n0(val) : '…';
+  const unknown = !m.booked && isUnknown(date, k) && !val;
+  const valTxt = !ready ? '…' : unknown ? '—' : n0(val);
+  const flag = unknown ? ' <span class="flag unk">Unknown</span>' : (!m.booked && isEstimated(date, k)) ? ' <span class="flag est">Estimated</span>' : '';
   if (m.booked) {
-    return '<div class="ctr booked" data-key="ctr-' + k + '"><div class="ctr-label">' + m.label + '<span class="ctr-hint">from Booked Calls</span></div>' +
+    const rep = (E.bookedBy[date] || []).filter(x => x.reported && (k === 're_booked' ? x.reactivation : x.source === k.slice(0, -7))).length;
+    return '<div class="ctr booked" data-key="ctr-' + k + '"><div class="ctr-label">' + m.label + '<span class="ctr-hint">from Booked Calls' + (rep ? ' · ' + rep + ' user-reported' : '') + '</span></div>' +
       '<div class="ctr-row"><span class="ctr-val' + (ready ? '' : ' loading') + bumpCls(date, k) + '">' + valTxt + '</span><div class="ctr-btns">' +
       '<button class="b-icon" data-act="undo" data-k="' + k + '"' + dd + (undo ? '' : ' disabled') + ' aria-label="Undo last booking logged here">' + icon('undo') + '</button>' +
       '<a class="b-ghost" href="#calls">Details</a>' +
       '<button class="b-plus" data-act="book" data-k="' + k + '"' + dd + ' aria-label="Log a booked call: ' + m.label + '">+1</button></div></div></div>';
   }
   const batch = prefs().batch !== false;
-  return '<div class="ctr" data-key="ctr-' + k + '"><div class="ctr-label">' + m.label + '</div>' +
+  return '<div class="ctr" data-key="ctr-' + k + '"><div class="ctr-label">' + m.label + flag + '</div>' +
     '<div class="ctr-row"><button class="ctr-val' + (ready ? '' : ' loading') + bumpCls(date, k) + '" data-act="edit-count" data-k="' + k + '" data-date="' + date + '" aria-label="Correct ' + m.label + ', currently ' + val + '">' + valTxt + '</button><div class="ctr-btns">' +
     '<button class="b-icon" data-act="undo" data-k="' + k + '"' + dd + (undo ? '' : ' disabled') + ' aria-label="Undo last change to ' + m.label + '">' + icon('undo') + '</button>' +
     (batch ? '<button class="b-batch" data-act="inc" data-n="5" data-k="' + k + '"' + dd + ' aria-label="Add 5">+5</button><button class="b-batch" data-act="inc" data-n="10" data-k="' + k + '"' + dd + ' aria-label="Add 10">+10</button>' : '') +
@@ -204,13 +207,27 @@ function counterSection(sec, date) {
   const live = date === today; // today's counters always file taps under the current London date
   const r = rangeData(date, date);
   const when = date === today ? 'today' : fmtShort(date);
-  return '<div class="sec" data-key="sec-' + sec + '"><div class="sec-h"><div class="sec-t">' + secDot(sec) + SECTIONS[sec].name + '</div><div class="sec-tot">' + (dataReady() ? n0(r.sec[sec]) : '…') + '<span>' + when + '</span></div></div>' +
+  return '<div class="sec" data-key="sec-' + sec + '"><div class="sec-h"><div class="sec-t">' + secDot(sec) + SECTIONS[sec].name + '</div><div class="sec-tot">' + (dataReady() ? n0(r.sec[sec]) : '…') + '<span>' + when + (r.unkOf(SEC_KEYS[sec]) ? ' · partial' : '') + '</span></div></div>' +
     SEC_KEYS[sec].map(k => counterRow(date, k, live)).join('') + '</div>';
 }
-function ratioRow(label, num, den, numName, denName) {
+function rv(R, ks) { return [].concat(ks).reduce((s, k) => s + (R.c[k] || 0), 0); }
+// A count with its labels: Unknown (not supplied), partial (unknown on some days), est. (estimated input).
+function cntHtml(R, ks) {
+  ks = [].concat(ks);
+  const v = rv(R, ks), u = R.unkOf(ks), e = R.estOf(ks);
+  if (u && !v) return '<span class="unk">Unknown</span>';
+  return n0(v) + (u ? ' <span class="flag unk">partial</span>' : '') + (e ? ' <span class="flag est">est.</span>' : '');
+}
+function ratioK(R, label, numKs, denKs, numName, denName) {
+  const all = [].concat(numKs, denKs);
+  return ratioRow(label, rv(R, numKs), rv(R, denKs), numName, denName, { unk: R.unkOf(all), est: R.estOf(all) });
+}
+function ratioRow(label, num, den, numName, denName, fl) {
+  fl = fl || {};
+  if (fl.unk) return '<div class="rr"><div class="rr-top"><span class="rr-label">' + label + '</span><span class="rr-pct na">Unknown</span></div><div class="bar"><i style="width:0"></i></div><div class="rr-nums">Not calculated: ' + numName.toLowerCase() + ' or ' + denName.toLowerCase() + ' weren’t recorded for every day in this period.</div></div>';
   const p = pctNum(num, den);
   const over = p != null && p > 100;
-  return '<div class="rr"><div class="rr-top"><span class="rr-label">' + label + '</span><span class="rr-pct' + (p == null ? ' na' : '') + '">' + fmtPct(p) + '</span></div>' +
+  return '<div class="rr"><div class="rr-top"><span class="rr-label">' + label + (fl.est ? ' <span class="flag est">est.</span>' : '') + '</span><span class="rr-pct' + (p == null ? ' na' : '') + '">' + fmtPct(p) + '</span></div>' +
     '<div class="bar"><i style="width:' + (p == null ? 0 : Math.min(100, p)) + '%"></i></div>' +
     '<div class="rr-nums">' + numName + ': <b>' + n0(num) + '</b> · ' + denName + ': <b>' + n0(den) + '</b>' + (p == null ? ' · needs at least one ' + denName.toLowerCase() : '') + (over ? ' · over 100% because some came from earlier days’ messages' : '') + '</div></div>';
 }

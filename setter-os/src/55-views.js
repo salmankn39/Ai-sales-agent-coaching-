@@ -1,4 +1,13 @@
 /* ───────────── 10. Views: History, Analytics, Weekly Scorecard ───────────── */
+function totHtml(v, u, e) {
+  if (u && !v) return '<span class="unk">Unknown</span>';
+  return n0(v) + (u ? ' <span class="flag unk">partial</span>' : '') + (e ? ' <span class="flag est">est.</span>' : '');
+}
+// A day "has data" if anything was saved for it (counts, labels, notes) or a call was booked on it.
+function hasDayData(d) {
+  const t = E.totals[d] || {};
+  return !!(E.meta[d] || (E.bookedBy[d] || []).length || Object.keys(t).some(k => t[k]) || (E.days[d] && E.days[d].notes && (E.days[d].notes.worked || E.days[d].notes.bad || E.days[d].notes.improve)));
+}
 function histRange() { return presetRange(S.hist.preset, S.hist.from, S.hist.to); }
 function calendar(ym, rg) {
   const first = ym + '-01';
@@ -21,9 +30,9 @@ function metricTable(R, AP) {
   let rows = '';
   for (const sec of ['in', 'out', 're']) {
     rows += '<tr class="grp"><td colspan="2">' + secDot(sec) + ' ' + SECTIONS[sec].name + '</td></tr>';
-    for (const k of SEC_KEYS[sec]) rows += '<tr><td>' + M[k].label + (k === 're_booked' ? ' <span class="muted small">(also under original source)</span>' : '') + '</td><td class="num">' + n0(R.c[k]) + '</td></tr>';
+    for (const k of SEC_KEYS[sec]) rows += '<tr><td>' + M[k].label + (k === 're_booked' ? ' <span class="muted small">(also under original source)</span>' : '') + '</td><td class="num">' + (M[k].booked ? n0(R.c[k]) : cntHtml(R, k)) + '</td></tr>';
   }
-  rows += '<tr class="grp"><td colspan="2">Appointments (by appointment date)</td></tr>' +
+  rows += '<tr class="grp"><td colspan="2">Appointments (by appointment date)</td></tr>' + (R.noAppt ? '<tr><td colspan="2" class="muted small">' + R.noAppt + ' booked call' + (R.noAppt === 1 ? ' has' : 's have') + ' no appointment details yet, so attendance and sales for ' + (R.noAppt === 1 ? 'it are' : 'them are') + ' unknown.</td></tr>' : '') +
     [['Showed', AP.showed], ['No-shows', AP.noShow], ['Cancelled', AP.cancelled], ['Rescheduled (moved)', AP.reschedEvents], ['Deals won', AP.won]].map(r => '<tr><td>' + r[0] + '</td><td class="num">' + n0(r[1]) + '</td></tr>').join('') +
     '<tr><td>Deal value</td><td class="num">' + money(AP.dealValue) + '</td></tr><tr><td>Cash collected</td><td class="num">' + money(AP.cash) + '</td></tr>';
   return '<div class="tbl-wrap"><table class="tbl compact"><tbody>' + rows + '</tbody></table></div>';
@@ -37,13 +46,15 @@ function vHistory() {
     const r = rangeData(d, d);
     const n = (E.days[d] && E.days[d].notes) || {};
     const hasNotes = !!(n.worked || n.bad || n.improve);
-    return '<tr data-key="hd-' + d + '"><td><button class="rowlink" data-act="hist-day" data-date="' + d + '">' + fmtShortY(d) + '</button></td><td class="num">' + n0(r.activity) + '</td><td class="num">' + n0(r.c.out_new) + '</td><td class="num">' + n0(r.c.in_replied) + '</td><td class="num">' + n0(r.conv) + '</td><td class="num">' + n0(r.uniqueBooked) + '</td><td>' + (hasNotes ? '<span class="pill">Notes</span>' : '') + '</td></tr>';
+    const btn = '<td><button class="rowlink" data-act="hist-day" data-date="' + d + '">' + fmtShortY(d) + '</button></td>';
+    if (!hasDayData(d)) return '<tr data-key="hd-' + d + '">' + btn + '<td colspan="6" class="muted">No data recorded</td></tr>';
+    return '<tr data-key="hd-' + d + '">' + btn + '<td class="num">' + totHtml(r.activity, r.unkOf(COUNTED), false) + '</td><td class="num">' + cntHtml(r, 'out_new') + '</td><td class="num">' + cntHtml(r, 'in_replied') + '</td><td class="num">' + cntHtml(r, CONV_KEYS) + '</td><td class="num">' + n0(r.uniqueBooked) + (r.reported ? ' <span class="flag rep">reported</span>' : '') + '</td><td>' + (hasNotes ? '<span class="pill">Notes</span>' : '') + (E.meta[d] ? ' <span class="flag est">imported</span>' : '') + '</td></tr>';
   }).join('');
   return chips('hist', ['today', 'yesterday', 'last7', 'week', 'lastweek', 'month', 'custom'], S.hist.preset) +
     (S.hist.preset === 'custom' ? rangeInputs('hist', rg) : '') +
     '<div class="grid-hist" data-key="hist-grid"><section class="card">' + calendar(ym, rg) + '</section>' +
     '<section class="card"><div class="card-h"><h2 class="card-t">' + rg.label + '</h2><span class="muted small">' + rangeText(rg.a, rg.b) + '</span></div>' +
-    '<div class="sumgrid"><div><span>Total activity</span><b>' + n0(R.activity) + '</b></div><div><span>Outreach</span><b>' + n0(R.outreach) + '</b></div><div><span>Replies</span><b>' + n0(R.replies) + '</b></div><div><span>Conversations</span><b>' + n0(R.conv) + '</b></div><div><span>Calls booked</span><b>' + n0(R.uniqueBooked) + '</b></div><div><span>Cash collected</span><b>' + money(AP.cash) + '</b></div></div>' +
+    '<div class="sumgrid"><div><span>Total activity</span><b>' + totHtml(R.activity, R.unkOf(COUNTED), R.estOf(COUNTED)) + '</b></div><div><span>Outreach</span><b>' + cntHtml(R, OUTREACH_KEYS) + '</b></div><div><span>Replies</span><b>' + cntHtml(R, REPLY_KEYS) + '</b></div><div><span>Conversations</span><b>' + cntHtml(R, CONV_KEYS) + '</b></div><div><span>Calls booked</span><b>' + n0(R.uniqueBooked) + '</b></div><div><span>Cash collected</span><b>' + money(AP.cash) + '</b></div></div>' +
     metricTable(R, AP) + '</section></div>' +
     '<section class="card" data-key="hist-days"><div class="card-h"><h2 class="card-t">Day by day</h2><span class="muted small">Tap a date to see every metric or fix a count</span></div>' +
     (days.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th class="num">Total</th><th class="num">Outbound DMs</th><th class="num">Inbound replied</th><th class="num">Conversations</th><th class="num">Calls booked</th><th></th></tr></thead><tbody>' + list + '</tbody></table></div>' : '<p class="muted">No past days in this range yet.</p>') + '</section>';
@@ -52,30 +63,31 @@ function vHistory() {
 /* Analytics */
 function anRange() { return presetRange(S.an.preset, S.an.from, S.an.to); }
 function funnelCard(sec, R) {
-  const c = R.c;
   let rows;
   if (sec === 'in') rows = [
-    ['Reply coverage (you replied)', c.in_replied, c.in_new, 'Inbound DMs replied to', 'New inbound DMs'],
-    ['Reply-back rate', c.in_back, c.in_replied, 'Prospects who replied back', 'Inbound DMs replied to'],
-    ['Conversation rate', c.in_conv, c.in_new, 'Conversations', 'New inbound DMs'],
-    ['DM-to-booking rate', c.in_booked, c.in_new, 'Calls booked', 'New inbound DMs'],
-    ['Conversation-to-booking rate', c.in_booked, c.in_conv, 'Calls booked', 'Conversations'],
+    ['Reply coverage (you replied)', 'in_replied', 'in_new', 'Inbound DMs replied to', 'New inbound DMs'],
+    ['Reply-back rate', 'in_back', 'in_replied', 'Prospects who replied back', 'Inbound DMs replied to'],
+    ['Conversation rate', 'in_conv', 'in_new', 'Conversations', 'New inbound DMs'],
+    ['Contacted-to-conversation rate', 'in_conv', 'in_replied', 'Conversations', 'Inbound DMs replied to'],
+    ['DM-to-booking rate', 'in_booked', 'in_new', 'Calls booked', 'New inbound DMs'],
+    ['Conversation-to-booking rate', 'in_booked', 'in_conv', 'Calls booked', 'Conversations'],
   ];
   else if (sec === 'out') rows = [
-    ['Reply rate', c.out_replied, c.out_new, 'Replies', 'Outbound DMs'],
-    ['Conversation rate', c.out_conv, c.out_new, 'Conversations', 'Outbound DMs'],
-    ['DM-to-booking rate', c.out_booked, c.out_new, 'Calls booked', 'Outbound DMs'],
-    ['Conversation-to-booking rate', c.out_booked, c.out_conv, 'Calls booked', 'Conversations'],
+    ['Reply rate', 'out_replied', 'out_new', 'Replies', 'Outbound DMs'],
+    ['Conversation rate', 'out_conv', 'out_new', 'Conversations', 'Outbound DMs'],
+    ['Reply-to-conversation rate', 'out_conv', 'out_replied', 'Conversations', 'Replies'],
+    ['DM-to-booking rate', 'out_booked', 'out_new', 'Calls booked', 'Outbound DMs'],
+    ['Conversation-to-booking rate', 'out_booked', 'out_conv', 'Calls booked', 'Conversations'],
   ];
   else rows = [
-    ['Reactivation response rate', c.re_resp, c.re_contacted, 'Responded', 'Old leads contacted'],
-    ['Conversation rate', c.re_conv, c.re_contacted, 'Conversations restarted', 'Old leads contacted'],
-    ['Reactivation booking rate', c.re_booked, c.re_contacted, 'Calls booked', 'Old leads contacted'],
-    ['Conversation-to-booking rate', c.re_booked, c.re_conv, 'Calls booked', 'Conversations restarted'],
+    ['Reactivation response rate', 're_resp', 're_contacted', 'Responded', 'Old leads contacted'],
+    ['Conversation rate', 're_conv', 're_contacted', 'Conversations restarted', 'Old leads contacted'],
+    ['Reactivation booking rate', 're_booked', 're_contacted', 'Calls booked', 'Old leads contacted'],
+    ['Conversation-to-booking rate', 're_booked', 're_conv', 'Calls booked', 'Conversations restarted'],
   ];
-  const fu = sec === 're' ? 'Reactivation follow-ups: ' + n0(c.re_fu) : 'Follow-ups sent: FU1 ' + n0(c[sec + '_fu1']) + ' · FU2 ' + n0(c[sec + '_fu2']);
+  const fu = sec === 're' ? 'Reactivation follow-ups: ' + cntHtml(R, 're_fu') : 'Follow-ups sent: FU1 ' + cntHtml(R, sec + '_fu1') + ' · FU2 ' + cntHtml(R, sec + '_fu2');
   return '<section class="card" data-key="fun-' + sec + '"><div class="card-h"><h2 class="card-t">' + secDot(sec) + ' ' + SECTIONS[sec].name + '</h2><span class="tag act">Period activity ratio</span></div>' +
-    rows.map(r => ratioRow(r[0], r[1], r[2], r[3], r[4])).join('') + '<p class="muted small" style="margin-top:8px">' + fu + '</p></section>';
+    rows.map(r => ratioK(R, r[0], r[1], r[2], r[3], r[4])).join('') + '<p class="muted small" style="margin-top:8px">' + fu + '</p></section>';
 }
 function callsCohortCard(rg) {
   const src = S.an.src;
@@ -158,26 +170,32 @@ function chg(cur, prev, kind) {
 function scRows(W, P) {
   const a = W.R, b = P.R, A = W.AP, B = P.AP, c = a.c, d = b.c;
   const p = (n, m) => pctNum(n, m);
+  // Each row: [label, this week, last week, note, lowerIsBetter, kind, keys]. Keys drive the
+  // Unknown / partial / estimated labels; rows whose inputs are unknown show "Unknown", not a number.
+  const FU4 = ['in_fu1', 'in_fu2', 'out_fu1', 'out_fu2'];
   return {
     Outreach: [
-      ['New outbound DMs', c.out_new, d.out_new],
-      ['Inbound DMs replied to', c.in_replied, d.in_replied],
-      ['Follow-ups sent (total)', a.fu - c.re_fu, b.fu - d.re_fu, 'Inbound FU1 ' + c.in_fu1 + ' · FU2 ' + c.in_fu2 + ' · Outbound FU1 ' + c.out_fu1 + ' · FU2 ' + c.out_fu2],
-      ['Inbound follow-up 1 / 2', c.in_fu1 + c.in_fu2, d.in_fu1 + d.in_fu2, c.in_fu1 + ' FU1 · ' + c.in_fu2 + ' FU2'],
-      ['Outbound follow-up 1 / 2', c.out_fu1 + c.out_fu2, d.out_fu1 + d.out_fu2, c.out_fu1 + ' FU1 · ' + c.out_fu2 + ' FU2'],
-      ['Reactivation attempts', c.re_contacted + c.re_fu, d.re_contacted + d.re_fu, c.re_contacted + ' old leads contacted · ' + c.re_fu + ' follow-ups'],
+      ['New outbound DMs', c.out_new, d.out_new, null, false, '', ['out_new']],
+      ['Inbound DMs replied to', c.in_replied, d.in_replied, 'you responded to the lead', false, '', ['in_replied']],
+      ['Follow-ups sent (total)', rv(a, FU4), rv(b, FU4), 'Inbound FU1 ' + c.in_fu1 + ' · FU2 ' + c.in_fu2 + ' · Outbound FU1 ' + c.out_fu1 + ' · FU2 ' + c.out_fu2, false, '', FU4],
+      ['Inbound follow-up 1 / 2', c.in_fu1 + c.in_fu2, d.in_fu1 + d.in_fu2, c.in_fu1 + ' FU1 · ' + c.in_fu2 + ' FU2', false, '', ['in_fu1', 'in_fu2']],
+      ['Outbound follow-up 1 / 2', c.out_fu1 + c.out_fu2, d.out_fu1 + d.out_fu2, c.out_fu1 + ' FU1 · ' + c.out_fu2 + ' FU2', false, '', ['out_fu1', 'out_fu2']],
+      ['Reactivation attempts', c.re_contacted + c.re_fu, d.re_contacted + d.re_fu, c.re_contacted + ' old leads contacted · ' + c.re_fu + ' follow-ups', false, '', ['re_contacted', 're_fu']],
     ],
     Engagement: [
-      ['Total replies', a.replies, b.replies, c.in_back + ' inbound reply-backs · ' + c.out_replied + ' outbound · ' + c.re_resp + ' reactivation'],
-      ['Conversations: inbound', c.in_conv, d.in_conv],
-      ['Conversations: outbound', c.out_conv, d.out_conv],
-      ['Conversations: reactivation', c.re_conv, d.re_conv],
+      ['New inbound leads received', c.in_new, d.in_new, null, false, '', ['in_new']],
+      ['Outbound replies received', c.out_replied, d.out_replied, null, false, '', ['out_replied']],
+      ['Inbound prospects who replied back', c.in_back, d.in_back, null, false, '', ['in_back']],
+      ['Total replies', a.replies, b.replies, c.in_back + ' inbound reply-backs · ' + c.out_replied + ' outbound · ' + c.re_resp + ' reactivation', false, '', REPLY_KEYS],
+      ['Conversations: inbound', c.in_conv, d.in_conv, null, false, '', ['in_conv']],
+      ['Conversations: outbound', c.out_conv, d.out_conv, null, false, '', ['out_conv']],
+      ['Conversations: reactivation', c.re_conv, d.re_conv, null, false, '', ['re_conv']],
     ],
     Appointments: [
-      ['Inbound calls booked', c.in_booked, d.in_booked],
+      ['Inbound calls booked', c.in_booked, d.in_booked, a.reported ? 'includes user-reported bookings' : null],
       ['Outbound calls booked', c.out_booked, d.out_booked],
       ['Reactivation-assisted', c.re_booked, d.re_booked, 'already included above'],
-      ['Total unique calls booked', a.uniqueBooked, b.uniqueBooked],
+      ['Total unique calls booked', a.uniqueBooked, b.uniqueBooked, a.reported ? a.reported + ' user-reported, details not added yet' : null],
       ['Showed', A.showed, B.showed, 'by appointment date'],
       ['No-showed', A.noShow, B.noShow, null, true],
       ['Cancelled', A.cancelled, B.cancelled, null, true],
@@ -186,19 +204,31 @@ function scRows(W, P) {
     Sales: [
       ['Deals won', A.won, B.won],
       ['Closing rate', p(A.won, A.showed), p(B.won, B.showed), A.won + ' of ' + A.showed + ' who showed', false, 'pct'],
-      ['Total deal value', A.dealValue, B.dealValue, null, false, 'money'],
+      ['Total deal value', A.dealValue, B.dealValue, 'won deals', false, 'money'],
       ['Cash collected', A.cash, B.cash, null, false, 'money'],
     ],
     Performance: [
-      ['Outbound reply rate', p(c.out_replied, c.out_new), p(d.out_replied, d.out_new), c.out_replied + ' / ' + c.out_new + ' DMs', false, 'pct'],
-      ['Outbound DM-to-booking', p(c.out_booked, c.out_new), p(d.out_booked, d.out_new), c.out_booked + ' / ' + c.out_new, false, 'pct'],
-      ['Inbound conversation-to-booking', p(c.in_booked, c.in_conv), p(d.in_booked, d.in_conv), c.in_booked + ' / ' + c.in_conv, false, 'pct'],
-      ['Reactivation response rate', p(c.re_resp, c.re_contacted), p(d.re_resp, d.re_contacted), c.re_resp + ' / ' + c.re_contacted, false, 'pct'],
+      ['Outbound reply rate', p(c.out_replied, c.out_new), p(d.out_replied, d.out_new), c.out_replied + ' / ' + c.out_new + ' DMs', false, 'pct', ['out_replied', 'out_new']],
+      ['Outbound reply-to-conversation', p(c.out_conv, c.out_replied), p(d.out_conv, d.out_replied), c.out_conv + ' / ' + c.out_replied + ' replies', false, 'pct', ['out_conv', 'out_replied']],
+      ['Outbound DM-to-booking', p(c.out_booked, c.out_new), p(d.out_booked, d.out_new), c.out_booked + ' / ' + c.out_new, false, 'pct', ['out_new']],
+      ['Inbound contacted rate', p(c.in_replied, c.in_new), p(d.in_replied, d.in_new), c.in_replied + ' / ' + c.in_new + ' leads', false, 'pct', ['in_replied', 'in_new']],
+      ['Inbound contacted-to-conversation', p(c.in_conv, c.in_replied), p(d.in_conv, d.in_replied), c.in_conv + ' / ' + c.in_replied, false, 'pct', ['in_conv', 'in_replied']],
+      ['Outbound conversation-to-booking', p(c.out_booked, c.out_conv), p(d.out_booked, d.out_conv), c.out_booked + ' / ' + c.out_conv, false, 'pct', ['out_conv']],
+      ['Inbound conversation-to-booking', p(c.in_booked, c.in_conv), p(d.in_booked, d.in_conv), c.in_booked + ' / ' + c.in_conv, false, 'pct', ['in_conv']],
+      ['Calls booked per conversation', p(a.uniqueBooked, a.conv), p(b.uniqueBooked, b.conv), a.uniqueBooked + ' / ' + a.conv + ' conversations (all sources)', false, 'pct', CONV_KEYS],
+      ['Reactivation response rate', p(c.re_resp, c.re_contacted), p(d.re_resp, d.re_contacted), c.re_resp + ' / ' + c.re_contacted, false, 'pct', ['re_resp', 're_contacted']],
       ['Call show-up rate', p(A.showed, A.showed + A.noShow), p(B.showed, B.showed + B.noShow), A.showed + ' / ' + (A.showed + A.noShow), false, 'pct'],
-      ['Average daily outreach', W.avgOutreach, P.avgOutreach, W.elapsed < 7 ? 'over ' + W.elapsed + ' day' + (W.elapsed === 1 ? '' : 's') + ' so far' : 'over 7 days', false, 'dec'],
-      ['Total activity', a.activity, b.activity],
+      ['Average daily outreach', W.avgOutreach, P.avgOutreach, (W.elapsed < 7 ? 'over ' + W.elapsed + ' day' + (W.elapsed === 1 ? '' : 's') + ' so far' : 'over 7 days'), false, 'dec', OUTREACH_KEYS],
+      ['Total activity', a.activity, b.activity, null, false, '', COUNTED],
     ],
   };
+}
+// Value text for a scorecard row in one week: Unknown when its inputs weren't supplied.
+function scCell(R, r, v) {
+  const ks = r[6] || [];
+  const u = ks.length && R.unkOf(ks);
+  if (u && (r[5] === 'pct' || !v)) return { txt: 'Unknown', unk: true };
+  return { txt: fmtVal(v, r[5]) + (u ? '*' : ''), unk: false, partial: !!u, est: ks.length && R.estOf(ks) };
 }
 function fmtVal(v, kind) { if (kind === 'pct') return fmtPct(v); if (kind === 'money') return money(v); if (kind === 'dec') return n1(v); return n0(v); }
 function vScorecard() {
@@ -209,53 +239,78 @@ function vScorecard() {
   let opts = '';
   for (let i = 0; i < 52; i++) { const w = addDays(cur, -7 * i); opts += '<option value="' + w + '"' + (w === ws ? ' selected' : '') + '>' + (i === 0 ? 'This week · ' : i === 1 ? 'Last week · ' : '') + fmtDM(w) + ' – ' + fmtDM(addDays(w, 6)) + (w.slice(0, 4) !== today.slice(0, 4) ? ' ' + w.slice(0, 4) : '') + '</option>'; }
   const card = (title, list) => '<section class="card" data-key="sc-' + slug(title) + '"><h2 class="card-t" style="margin-bottom:6px">' + title + '</h2><div class="scr head"><span>Metric</span><span class="scr-v">This wk</span><span class="scr-p">Last wk</span><span class="scr-c">Change</span></div>' +
-    list.map(r => { const kind = r[5]; const ch = chg(r[1], r[2], kind === 'pct' ? 'pp' : ''); const inv = r[4]; const cls = inv ? (ch.cls === 'up' ? 'down' : ch.cls === 'down' ? 'up' : '') : ch.cls; return '<div class="scr"><div class="scr-l">' + r[0] + (r[3] ? '<span>' + r[3] + '</span>' : '') + '</div><div class="scr-v">' + fmtVal(r[1], kind) + '</div><div class="scr-p">' + fmtVal(r[2], kind) + '</div><div class="scr-c ' + cls + '">' + ch.txt + '</div></div>'; }).join('') + '</section>';
-  const dayRows = W.days.map(x => '<tr' + (W.hi && W.hi.d === x.d ? ' class="tot"' : '') + '><td class="nowrap">' + fmtShort(x.d) + (W.hi && W.hi.d === x.d ? ' <span class="pill good">Highest</span>' : '') + '</td><td class="num">' + n0(x.r.activity) + '</td><td class="num">' + n0(x.r.outreach) + '</td><td class="num">' + n0(x.r.conv) + '</td><td class="num">' + n0(x.r.uniqueBooked) + '</td></tr>').join('');
+    list.map(r => {
+      const kind = r[5], cw = scCell(W.R, r, r[1]), pw = scCell(P.R, r, r[2]);
+      let ch = chg(r[1], r[2], kind === 'pct' ? 'pp' : '');
+      if (cw.unk || pw.unk || cw.partial || pw.partial) ch = { txt: '—', cls: '' };
+      const cls = r[4] ? (ch.cls === 'up' ? 'down' : ch.cls === 'down' ? 'up' : '') : ch.cls;
+      const lab = (cw.est ? ' <span class="flag est">est.</span>' : '') + (cw.partial ? ' <span class="flag unk">partial</span>' : '');
+      return '<div class="scr"><div class="scr-l">' + r[0] + lab + (r[3] ? '<span>' + r[3] + '</span>' : '') + '</div><div class="scr-v' + (cw.unk ? ' unk' : '') + '">' + cw.txt + '</div><div class="scr-p">' + pw.txt + '</div><div class="scr-c ' + cls + '">' + ch.txt + '</div></div>';
+    }).join('') + (title === 'Appointments' && W.R.noAppt ? '<p class="muted small" style="margin-top:8px">' + W.R.noAppt + ' call' + (W.R.noAppt === 1 ? '' : 's') + ' booked this week ' + (W.R.noAppt === 1 ? 'has' : 'have') + ' no appointment details yet, so attendance and sales for ' + (W.R.noAppt === 1 ? 'it are' : 'them are') + ' unknown, not zero.</p>' : '') + '</section>';
+  const dayRows = W.days.map(x => {
+    const lab = '<td class="nowrap">' + fmtShort(x.d) + (W.hi && W.hi.d === x.d ? ' <span class="pill good">Highest</span>' : '') + (E.meta[x.d] ? ' <span class="flag est">est.</span>' : '') + '</td>';
+    if (!hasDayData(x.d)) return '<tr>' + lab + '<td colspan="4" class="muted">No data recorded</td></tr>';
+    return '<tr' + (W.hi && W.hi.d === x.d ? ' class="tot"' : '') + '>' + lab + '<td class="num">' + totHtml(x.r.activity, x.r.unkOf(COUNTED), false) + '</td><td class="num">' + cntHtml(x.r, OUTREACH_KEYS) + '</td><td class="num">' + cntHtml(x.r, CONV_KEYS) + '</td><td class="num">' + n0(x.r.uniqueBooked) + '</td></tr>';
+  }).join('');
+  const anyFlags = W.R.unkOf(COUNTED) || W.R.estOf(COUNTED) || W.R.reported;
+  const legend = anyFlags ? '<p class="foot-note" data-key="sc-legend"><span class="flag est">est.</span> includes estimated figures you imported · <span class="flag unk">partial</span> / * some days not supplied · <b>Unknown</b> not supplied (not zero) · user-reported bookings count as confirmed. Rates are period activity ratios, not lead-cohort conversion rates.</p>' : '';
   return subTabs('scorecard') +
     '<div class="weeknav" data-key="weeknav"><button class="b-icon" data-act="sc-week" data-v="-7" aria-label="Previous week">' + icon('left') + '</button><select id="sc-week" data-change="sc-week" aria-label="Choose a week">' + opts + '</select><button class="b-icon" data-act="sc-week" data-v="7" aria-label="Next week"' + (ws >= cur ? ' disabled' : '') + '>' + icon('right') + '</button></div>' +
     '<div class="sc-actions" data-key="sc-actions"><button class="b-pri" data-act="sc-copy">' + icon('copy') + 'Copy Weekly Report</button><button class="b-sec" data-act="sc-csv">' + icon('download') + 'Export CSV</button></div>' +
     '<p class="foot-note" data-key="sc-note">Week ' + rangeText(ws, W.we) + ' (Monday to Sunday, UK time)' + (ws === cur ? ', still in progress' : '') + '. Compared with ' + rangeText(P.ws, P.we) + '. Calls booked use booking date; attendance and sales use appointment date.</p>' +
-    '<div class="sc-grid" data-key="sc-grid">' + Object.keys(rows).map(t => card(t, rows[t])).join('') +
+    legend + '<div class="sc-grid" data-key="sc-grid">' + Object.keys(rows).map(t => card(t, rows[t])).join('') +
     '<section class="card" data-key="sc-days"><div class="card-h"><h2 class="card-t">Day by day</h2><span class="muted small">' + (W.hi ? 'Highest: ' + fmtShort(W.hi.d) + ' (' + n0(W.hi.r.activity) + ')' : 'No activity yet') + '</span></div><div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Day</th><th class="num">Activity</th><th class="num">Outreach</th><th class="num">Conv.</th><th class="num">Booked</th></tr></thead><tbody>' + dayRows + '</tbody></table></div></section></div>';
 }
 function weeklyReportText(ws) {
   const W = weekData(ws), P = weekData(addDays(ws, -7));
   const a = W.R, c = a.c, A = W.AP, b = P.R, B = P.AP;
-  const ch = (x, y) => chg(x, y).txt;
+  const ch = (x, y, ks) => (ks && (a.unkOf(ks) || b.unkOf(ks))) ? 'change n/a' : chg(x, y).txt;
+  // Count with its label: "unknown" (not supplied), "partial" (some days missing), "est." (estimated).
+  const v = ks => { ks = [].concat(ks); const n = rv(a, ks); if (a.unkOf(ks) && !n) return 'unknown'; return n0(n) + (a.unkOf(ks) ? ' (partial)' : '') + (a.estOf(ks) ? ' (est.)' : ''); };
+  const r = (label, nk, dk, num, den) => { const ks = [].concat(nk, dk); return '• ' + label + ': ' + (a.unkOf(ks) ? 'not calculated (inputs unknown)' : pct(num, den) + ' (' + num + '/' + den + ')' + (a.estOf(ks) ? ' (est.)' : '')); };
+  const FU4 = ['in_fu1', 'in_fu2', 'out_fu1', 'out_fu2'];
   const L = [];
   L.push('SETTER OS · Weekly Scorecard');
   L.push('Week: ' + rangeText(ws, W.we) + ' (Mon–Sun, UK time)' + (W.elapsed < 7 ? ' · in progress, ' + W.elapsed + ' day' + (W.elapsed === 1 ? '' : 's') + ' so far' : ''));
+  const missing = W.days.filter(x => !hasDayData(x.d)).map(x => fmtShort(x.d));
+  if (missing.length) L.push('No data recorded: ' + missing.join(', '));
+  if (a.estOf(COUNTED)) L.push('(est.) = estimated figures · unknown = not supplied, not zero · bookings are user-reported');
   L.push('');
   L.push('OUTREACH');
-  L.push('• New outbound DMs: ' + n0(c.out_new) + ' (last week ' + n0(b.c.out_new) + ', ' + ch(c.out_new, b.c.out_new) + ')');
-  L.push('• Inbound DMs replied to: ' + n0(c.in_replied));
-  L.push('• Follow-ups: ' + n0(c.in_fu1 + c.in_fu2 + c.out_fu1 + c.out_fu2) + ' (inbound FU1 ' + c.in_fu1 + ', FU2 ' + c.in_fu2 + ' · outbound FU1 ' + c.out_fu1 + ', FU2 ' + c.out_fu2 + ')');
-  L.push('• Reactivation attempts: ' + n0(c.re_contacted + c.re_fu) + ' (' + c.re_contacted + ' old leads contacted, ' + c.re_fu + ' follow-ups)');
+  L.push('• New outbound DMs: ' + v('out_new') + ' (last week ' + n0(b.c.out_new) + ', ' + ch(c.out_new, b.c.out_new, ['out_new']) + ')');
+  L.push('• Inbound leads received: ' + v('in_new') + ' · contacted/replied to: ' + v('in_replied'));
+  L.push('• Follow-ups: ' + v(FU4) + (a.unkOf(FU4) ? '' : ' (inbound FU1 ' + c.in_fu1 + ', FU2 ' + c.in_fu2 + ' · outbound FU1 ' + c.out_fu1 + ', FU2 ' + c.out_fu2 + ')'));
+  L.push('• Reactivation attempts: ' + v(['re_contacted', 're_fu']) + ' (old leads contacted ' + v('re_contacted') + ', follow-ups ' + v('re_fu') + ')');
   L.push('');
   L.push('ENGAGEMENT');
-  L.push('• Total replies: ' + n0(a.replies) + ' (inbound reply-backs ' + c.in_back + ', outbound ' + c.out_replied + ', reactivation ' + c.re_resp + ')');
-  L.push('• Conversations: inbound ' + c.in_conv + ' · outbound ' + c.out_conv + ' · reactivation ' + c.re_conv);
+  L.push('• Outbound replies: ' + v('out_replied') + ' · inbound prospects who replied back: ' + v('in_back') + ' · reactivation responses: ' + v('re_resp'));
+  L.push('• Conversations: inbound ' + v('in_conv') + ' · outbound ' + v('out_conv') + ' · reactivation ' + v('re_conv'));
   L.push('');
   L.push('APPOINTMENTS');
-  L.push('• Calls booked: ' + a.uniqueBooked + ' unique (inbound ' + c.in_booked + ', outbound ' + c.out_booked + ')' + (c.re_booked ? ', of which ' + c.re_booked + ' reactivation-assisted' : '') + ' · last week ' + b.uniqueBooked + ' (' + ch(a.uniqueBooked, b.uniqueBooked) + ')');
+  L.push('• Calls booked: ' + a.uniqueBooked + ' unique (inbound ' + c.in_booked + ', outbound ' + c.out_booked + ')' + (c.re_booked ? ', of which ' + c.re_booked + ' reactivation-assisted' : '') + (a.reported ? ' · ' + a.reported + ' user-reported, details pending' : '') + ' · last week ' + b.uniqueBooked + ' (' + ch(a.uniqueBooked, b.uniqueBooked) + ')');
   L.push('• Showed ' + A.showed + ' · No-show ' + A.noShow + ' · Cancelled ' + A.cancelled + ' · Rescheduled ' + A.reschedEvents + ' (by appointment date)');
+  if (a.noAppt) L.push('• Attendance unknown for ' + a.noAppt + ' booked call' + (a.noAppt === 1 ? '' : 's') + ' with no appointment details yet');
   L.push('');
   L.push('SALES');
   L.push('• Deals won: ' + A.won + ' · Closing rate ' + pct(A.won, A.showed) + ' (' + A.won + '/' + A.showed + ' showed)');
-  L.push('• Deal value: ' + money(A.dealValue) + ' · Cash collected: ' + money(A.cash));
+  L.push('• Deal value (won): ' + money(A.dealValue) + ' · Cash collected: ' + money(A.cash));
   L.push('');
-  L.push('PERFORMANCE');
-  L.push('• Outbound reply rate: ' + pct(c.out_replied, c.out_new) + ' (' + c.out_replied + '/' + c.out_new + ')');
-  L.push('• Outbound DM → booking: ' + pct(c.out_booked, c.out_new) + ' (' + c.out_booked + '/' + c.out_new + ')');
-  L.push('• Inbound conversation → booking: ' + pct(c.in_booked, c.in_conv) + ' (' + c.in_booked + '/' + c.in_conv + ')');
-  L.push('• Reactivation response rate: ' + pct(c.re_resp, c.re_contacted) + ' (' + c.re_resp + '/' + c.re_contacted + ')');
+  L.push('PERFORMANCE (period activity ratios)');
+  L.push(r('Outbound reply rate', 'out_replied', 'out_new', c.out_replied, c.out_new));
+  L.push(r('Outbound replies → conversations', 'out_conv', 'out_replied', c.out_conv, c.out_replied));
+  L.push(r('Outbound DM → booking', [], 'out_new', c.out_booked, c.out_new));
+  L.push(r('Inbound contacted rate', 'in_replied', 'in_new', c.in_replied, c.in_new));
+  L.push(r('Inbound contacted → conversations', 'in_conv', 'in_replied', c.in_conv, c.in_replied));
+  L.push(r('Outbound conversation → booking', [], 'out_conv', c.out_booked, c.out_conv));
+  L.push(r('Inbound conversation → booking', [], 'in_conv', c.in_booked, c.in_conv));
+  L.push(a.unkOf(CONV_KEYS) ? '• Calls booked per conversation (all sources): not calculated, because reactivation conversations are unknown; see the inbound and outbound lines above' : r('Calls booked per conversation (all sources)', [], CONV_KEYS, a.uniqueBooked, a.conv));
+  L.push(r('Reactivation response rate', 're_resp', 're_contacted', c.re_resp, c.re_contacted));
   L.push('• Show-up rate: ' + pct(A.showed, A.showed + A.noShow) + ' (' + A.showed + '/' + (A.showed + A.noShow) + ')');
-  L.push('• Average daily outreach: ' + n1(W.avgOutreach) + (W.elapsed < 7 ? ' (over ' + W.elapsed + ' days)' : ''));
-  L.push('• Highest activity day: ' + (W.hi ? fmtShort(W.hi.d) + ' (' + n0(W.hi.r.activity) + ' actions)' : 'none yet'));
-  L.push('• vs last week: outreach ' + ch(a.outreach, b.outreach) + ', conversations ' + ch(a.conv, b.conv) + ', calls booked ' + ch(a.uniqueBooked, b.uniqueBooked) + ', shows ' + ch(A.showed, B.showed));
+  L.push('• Average daily outreach: ' + (a.unkOf(OUTREACH_KEYS) ? n1(W.avgOutreach) + ' (partial: follow-ups not supplied)' : n1(W.avgOutreach)) + (W.elapsed < 7 ? ' over ' + W.elapsed + ' days' : ''));
+  L.push('• Highest activity day: ' + (W.hi ? fmtShort(W.hi.d) + ' (' + n0(W.hi.r.activity) + ' logged actions)' : 'none yet'));
+  L.push('• vs last week: outbound DMs ' + ch(c.out_new, b.c.out_new, ['out_new']) + ', conversations ' + ch(a.conv, b.conv, CONV_KEYS) + ', calls booked ' + ch(a.uniqueBooked, b.uniqueBooked) + ', shows ' + ch(A.showed, B.showed));
   L.push('');
-  L.push('Rates are period activity ratios (same-week counts), except show-up and closing rates, which follow individual booked calls.');
+  L.push('Ratios compare counts logged in the same week; replies and bookings can come from earlier messages, so they are not lead-cohort conversion rates. Show-up and closing rates follow individual booked calls.');
   return L.join('\n');
 }
-
 const VIEWS = { home: vHome, activity: vActivity, reactivation: vReact, leads: vLeads, calls: vCalls, history: vHistory, analytics: vAnalytics, scorecard: vScorecard };

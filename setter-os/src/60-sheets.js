@@ -157,13 +157,14 @@ const SHEETS = {
     body: p => {
       const d = p.date;
       const R = rangeData(d, d), AP = apptData(d, d);
-      let html = '<p class="muted small" style="margin-bottom:10px">Total activity <b>' + n0(R.activity) + '</b>. Change any number and it saves for this date; analytics and scorecards update automatically.</p>';
+      const mt = E.meta[d];
+      let html = (mt ? '<div class="banner warn" style="margin-bottom:10px"><div>' + esc(mt.label || 'Imported figures') + '. Fields marked Estimated are estimates; Unknown means not supplied (not zero). Entering a number confirms it and removes the label.</div></div>' : '') + '<p class="muted small" style="margin-bottom:10px">Total activity <b>' + totHtml(R.activity, R.unkOf(COUNTED), R.estOf(COUNTED)) + '</b>. Change any number and it saves for this date; analytics and scorecards update automatically.</p>';
       for (const sec of ['in', 'out', 're']) {
         html += '<div class="ed-sec"><h3>' + secDot(sec) + SECTIONS[sec].name + ' <span class="muted small">' + n0(R.sec[sec]) + '</span></h3>';
         for (const k of SEC_KEYS[sec]) {
           const v = curCount(d, k);
           if (M[k].booked) html += '<div class="ed-row" data-key="ed-' + k + '"><span>' + M[k].label + '</span><div class="ed-ctl"><b>' + n0(v) + '</b><button class="b-sec sm" data-act="call-add" data-date="' + d + '" data-src="' + sec + '">Add call</button></div></div>';
-          else html += '<div class="ed-row" data-key="ed-' + k + '"><label for="ed-' + k + '">' + M[k].label + '</label><div class="ed-ctl"><button class="b-icon sm" data-act="dec" data-k="' + k + '" data-date="' + d + '" aria-label="Take 1 off"' + (v ? '' : ' disabled') + '>' + icon('minus', 16) + '</button><input id="ed-' + k + '" type="number" inputmode="numeric" min="0" step="1" value="' + v + '" data-change="set-count" data-k="' + k + '" data-date="' + d + '"><button class="b-icon sm" data-act="inc" data-n="1" data-k="' + k + '" data-date="' + d + '" aria-label="Add 1">' + icon('plus', 16) + '</button></div></div>';
+          else html += '<div class="ed-row" data-key="ed-' + k + '"><label for="ed-' + k + '">' + M[k].label + (isUnknown(d, k) && !v ? ' <span class="flag unk">Unknown</span>' : isEstimated(d, k) ? ' <span class="flag est">Estimated</span>' : '') + '</label><div class="ed-ctl"><button class="b-icon sm" data-act="dec" data-k="' + k + '" data-date="' + d + '" aria-label="Take 1 off"' + (v ? '' : ' disabled') + '>' + icon('minus', 16) + '</button><input id="ed-' + k + '" type="number" inputmode="numeric" min="0" step="1" value="' + (isUnknown(d, k) && !v ? '' : v) + '" placeholder="?" data-change="set-count" data-k="' + k + '" data-date="' + d + '"><button class="b-icon sm" data-act="inc" data-n="1" data-k="' + k + '" data-date="' + d + '" aria-label="Add 1">' + icon('plus', 16) + '</button></div></div>';
         }
         html += '</div>';
       }

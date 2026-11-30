@@ -32,7 +32,8 @@ function buildBackup() {
     const counts = {};
     for (const k of COUNTED) if (t[k]) counts[k] = t[k];
     const notes = E.days[d].notes || {};
-    if (Object.keys(counts).length || notes.worked || notes.bad || notes.improve) days[d] = { counts, notes: { worked: notes.worked || '', bad: notes.bad || '', improve: notes.improve || '' } };
+    const meta = E.meta[d];
+    if (Object.keys(counts).length || meta || notes.worked || notes.bad || notes.improve) { days[d] = { counts, notes: { worked: notes.worked || '', bad: notes.bad || '', improve: notes.improve || '' } }; if (meta) days[d].meta = clone(meta); }
   }
   return { app: 'SETTER OS', format: 1, exportedAt: new Date().toISOString(), timezone: TZ, metrics: COUNTED, days, leads: allLeads(), calls: allCalls(), settings: { targets: targets(), prefs: prefs() } };
 }
@@ -41,7 +42,8 @@ function daysCSV() {
   for (const d of eachDay(firstDataDate(), today)) {
     const r = rangeData(d, d);
     const n = (E.days[d] && E.days[d].notes) || {};
-    rows.push([d, DAYS[dow(d)]].concat(METRICS.map(m => r.c[m.k]), [r.activity, r.outreach, r.replies, r.conv, r.uniqueBooked, n.worked || '', n.bad || '', n.improve || '']));
+    const cell = k => M[k].booked ? r.c[k] : isUnknown(d, k) && !r.c[k] ? 'unknown' : isEstimated(d, k) ? r.c[k] + ' (est.)' : r.c[k];
+    rows.push([d, DAYS[dow(d)]].concat(METRICS.map(m => cell(m.k)), [r.activity, r.outreach, r.replies, r.conv, r.uniqueBooked, n.worked || '', n.bad || '', n.improve || '']));
   }
   return toCSV(rows);
 }
@@ -91,7 +93,9 @@ function importBackup(obj) {
     const counts = {};
     for (const k of COUNTED) { const v = Math.max(0, Math.round(Number(rec.counts && rec.counts[k]) || 0)); if (v) counts[k] = v; }
     const n = rec.notes || {};
-    queue(pDay(d), 'set', { date: d, c: { K: counts }, notes: { worked: str(n.worked, 4000), bad: str(n.bad, 4000), improve: str(n.improve, 4000) }, t: now });
+    const body = { date: d, c: { K: counts }, notes: { worked: str(n.worked, 4000), bad: str(n.bad, 4000), improve: str(n.improve, 4000) }, t: now };
+    if (isObj(rec.meta)) body.meta = { label: str(rec.meta.label, 200), estimated: (Array.isArray(rec.meta.estimated) ? rec.meta.estimated : []).filter(k => COUNTED.indexOf(k) >= 0), unknown: (Array.isArray(rec.meta.unknown) ? rec.meta.unknown : []).filter(k => COUNTED.indexOf(k) >= 0) };
+    queue(pDay(d), 'set', body);
     nd++;
   }
   for (const l of (Array.isArray(obj.leads) ? obj.leads : [])) {

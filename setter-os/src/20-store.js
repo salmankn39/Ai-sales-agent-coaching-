@@ -359,6 +359,8 @@ function maybeCompact() {
     const t = sumC(c);
     for (const k of Object.keys(t)) if (t[k]) sums[k] = t[k];
     compactRuns++;
-    queue(pDay(d), 'set', { date: d, c: { K: sums }, notes: clone(doc.notes) || {}, t: Date.now(), compacted: true }, { nojournal: true });
+    const body = { date: d, c: { K: sums }, notes: clone(doc.notes) || {}, t: Date.now(), compacted: true };
+    if (isObj(doc.meta)) body.meta = clone(doc.meta);
+    queue(pDay(d), 'set', body, { nojournal: true });
   }
 }

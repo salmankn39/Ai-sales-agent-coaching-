@@ -158,14 +158,14 @@ function attSelect(c) { return '<select id="att-' + c.id + '" class="sel att-' +
 function outSelect(c) { return '<select id="out-' + c.id + '" class="sel out-' + slug(c.outcome) + '" data-change="call-out" data-id="' + c.id + '" aria-label="Sales outcome">' + OUTCOMES.map(a => '<option' + (a === c.outcome ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>'; }
 function apptText(c) { return c.apptDate ? fmtShort(c.apptDate) + (c.apptTime ? ' · ' + c.apptTime : '') : '<span class="pill warn">Not set</span>'; }
 function callRow(c) {
-  return '<tr data-key="cr-' + c.id + '"><td><div class="who">' + (esc(c.name) || '<span class="muted">No name</span>') + '</div><div class="sub">' + tiktokLink(c.username) + '</div></td>' +
+  return '<tr data-key="cr-' + c.id + '"><td><div class="who">' + (esc(c.name) || '<span class="muted">No name</span>') + (c.reported ? ' <span class="flag rep">User-reported</span>' : '') + '</div><div class="sub">' + tiktokLink(c.username) + '</div></td>' +
     '<td>' + srcPill(c) + '</td><td class="nowrap">' + fmtShort(c.dateBooked) + '</td><td class="nowrap">' + apptText(c) + (c.reschedules.length ? '<div class="sub">Rescheduled ×' + c.reschedules.length + '</div>' : '') + '</td>' +
     '<td>' + (esc(c.closer) || '<span class="muted">—</span>') + '</td><td>' + attSelect(c) + '</td><td>' + outSelect(c) + '</td>' +
     '<td class="num">' + money(c.dealValue) + '</td><td class="num">' + money(c.cash) + '</td><td class="notes-cell" title="' + esc(c.notes) + '">' + esc(c.notes) + '</td>' +
     '<td><button class="b-sec sm" data-act="call-edit" data-id="' + c.id + '">Edit</button></td></tr>';
 }
 function callCard(c) {
-  return '<article class="call" data-key="cc-' + c.id + '"><div class="call-h"><div><div class="who">' + (esc(c.name) || '<span class="muted">No name yet</span>') + '</div><div class="sub">' + tiktokLink(c.username) + '</div></div><div class="pills">' + srcPill(c) + '</div></div>' +
+  return '<article class="call" data-key="cc-' + c.id + '"><div class="call-h"><div><div class="who">' + (esc(c.name) || '<span class="muted">No name yet</span>') + (c.reported ? ' <span class="flag rep">User-reported</span>' : '') + '</div><div class="sub">' + tiktokLink(c.username) + '</div></div><div class="pills">' + srcPill(c) + '</div></div>' +
     '<div class="call-meta"><div><span class="k">Booked on</span>' + fmtShort(c.dateBooked) + '</div><div><span class="k">Appointment</span>' + apptText(c) + '</div>' +
     (c.closer ? '<div><span class="k">Closer</span>' + esc(c.closer) + '</div>' : '') + (c.reschedules.length ? '<div><span class="k">Rescheduled</span>×' + c.reschedules.length + (c.origAppt && c.origAppt.date ? ' (first: ' + fmtDM(c.origAppt.date) + ')' : '') + '</div>' : '') + '</div>' +
     '<div class="call-sel"><div class="field"><label for="att-' + c.id + '">Attendance</label>' + attSelect(c) + '</div><div class="field"><label for="out-' + c.id + '">Sales outcome</label>' + outSelect(c) + '</div></div>' +

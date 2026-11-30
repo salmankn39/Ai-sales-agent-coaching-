@@ -16,7 +16,9 @@ const S = {
 };
 let today = todayKey();
 
-const E = { days: {}, totals: {}, leads: {}, calls: {}, settings: {}, bookedBy: {} };
+const E = { days: {}, totals: {}, meta: {}, leads: {}, calls: {}, settings: {}, bookedBy: {} };
+// Day labels from imports: meta.estimated = metrics entered as estimates; meta.unknown = metrics
+// not supplied (unknown, which is different from a confirmed zero). Tapping or correcting a metric clears both.
 const memo = new Map();
 
 function sumC(c) {
@@ -67,12 +69,12 @@ function effColl(name, norm) {
 function recompute() {
   const dates = new Set(Object.keys(server.days));
   for (const p of pending.keys()) if (p.indexOf('days/') === 0) dates.add(p.slice(5));
-  const days = {}, totals = {};
+  const days = {}, totals = {}, meta = {};
   for (const d of dates) {
     const doc = eff(pDay(d), server.days[d]);
-    if (doc) { days[d] = doc; totals[d] = sumC(doc.c); }
+    if (doc) { days[d] = doc; totals[d] = sumC(doc.c); if (isObj(doc.meta)) meta[d] = doc.meta; }
   }
-  E.days = days; E.totals = totals;
+  E.days = days; E.totals = totals; E.meta = meta;
   E.leads = effColl('leads', normLead);
   E.calls = effColl('calls', normCall);
   E.settings = eff('settings', server.settings) || {};
@@ -97,14 +99,24 @@ function rangeData(a, b) {
     const t = E.totals[d];
     for (const k of COUNTED) c[k] += t[k] || 0;
   }
+  const unk = {}, est = {};
+  for (const d of Object.keys(E.meta)) {
+    if (d < a || d > b) continue;
+    const m = E.meta[d];
+    for (const k of (Array.isArray(m.unknown) ? m.unknown : [])) unk[k] = true;
+    for (const k of (Array.isArray(m.estimated) ? m.estimated : [])) est[k] = true;
+  }
   const booked = [];
   for (const d of Object.keys(E.bookedBy)) if (d >= a && d <= b) booked.push.apply(booked, E.bookedBy[d]);
   c.in_booked = booked.filter(x => x.source === 'in').length;
   c.out_booked = booked.filter(x => x.source === 'out').length;
   c.re_booked = booked.filter(x => x.reactivation).length;
   const sum = ks => ks.reduce((s, k) => s + (c[k] || 0), 0);
+  const any = (flags, ks) => ks.some(k => flags[k]);
   const r = {
-    a, b, c, booked, uniqueBooked: booked.length,
+    a, b, c, booked, uniqueBooked: booked.length, unk, est,
+    reported: booked.filter(x => x.reported).length, noAppt: booked.filter(x => !x.apptDate).length,
+    unkOf: ks => any(unk, ks), estOf: ks => any(est, ks),
     outreach: sum(OUTREACH_KEYS), replies: sum(REPLY_KEYS), conv: sum(CONV_KEYS), fu: sum(FU_KEYS),
     sec: { in: sum(SEC_KEYS.in), out: sum(SEC_KEYS.out), re: sum(SEC_KEYS.re) },
   };
@@ -241,6 +253,10 @@ function changeCount(date, k, delta, opts) {
   const patch = { date, c: {}, t: Date.now() };
   patch.c[LOAD] = {};
   patch.c[LOAD][k] = mine;
+  const meta = E.meta[date];
+  if (meta && ((meta.unknown || []).indexOf(k) >= 0 || (meta.estimated || []).indexOf(k) >= 0)) {
+    patch.meta = { unknown: (meta.unknown || []).filter(x => x !== k), estimated: (meta.estimated || []).filter(x => x !== k) };
+  }
   if (!queue(pDay(date), 'merge', patch)) return 0;
   if (opts.undo !== false) pushUndo({ type: 'count', date, k, d: delta });
   S.bump = { k, date, n: ++S.bumpN, at: Date.now() };
@@ -250,8 +266,13 @@ function setCount(date, k, target) {
   target = Math.round(Number(target));
   if (!Number.isFinite(target)) return 0;
   target = Math.max(0, Math.min(1000000, target));
-  return changeCount(date, k, target - curCount(date, k));
+  const delta = target - curCount(date, k);
+  if (!delta && isLabelled(date, k)) { const m = E.meta[date]; queue(pDay(date), 'merge', { date, meta: { unknown: (m.unknown || []).filter(x => x !== k), estimated: (m.estimated || []).filter(x => x !== k) }, t: Date.now() }); return 0; }
+  return changeCount(date, k, delta);
 }
+function isLabelled(date, k) { const m = E.meta[date]; return !!(m && ((m.unknown || []).indexOf(k) >= 0 || (m.estimated || []).indexOf(k) >= 0)); }
+const isUnknown = (date, k) => !!(E.meta[date] && (E.meta[date].unknown || []).indexOf(k) >= 0);
+const isEstimated = (date, k) => !!(E.meta[date] && (E.meta[date].estimated || []).indexOf(k) >= 0);
 function undoEntry(e) {
   const i = undoStack.indexOf(e);
   if (i >= 0) undoStack.splice(i, 1);
